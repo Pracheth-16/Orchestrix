@@ -1,0 +1,71 @@
+server:
+  port: ${SERVER_PORT:8083}
+
+spring:
+  application:
+    name: task-execution-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/orchestrator}
+    username: ${SPRING_DATASOURCE_USERNAME:orchestrator}
+    password: ${SPRING_DATASOURCE_PASSWORD:orchestrator}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    open-in-view: false
+  rabbitmq:
+    host: ${SPRING_RABBITMQ_HOST:localhost}
+    port: ${SPRING_RABBITMQ_PORT:5672}
+    username: ${SPRING_RABBITMQ_USERNAME:guest}
+    password: ${SPRING_RABBITMQ_PASSWORD:guest}
+    listener:
+      simple:
+        acknowledge-mode: auto
+        default-requeue-rejected: false
+        prefetch: 5
+
+jwt:
+  secret: ${JWT_SECRET:dev-shared-jwt-secret-please-change-in-real-deployments}
+
+# Simulated task execution
+execution:
+  simulated:
+    delay-ms: ${TASK_SIMULATED_DELAY_MS:800}
+  mock-external:
+    base-url: ${MOCK_EXTERNAL_BASE_URL:http://localhost:8083}
+    failure-rate: ${MOCK_EXTERNAL_FAILURE_RATE:0.0}
+  retry:
+    max-attempts: ${TASK_RETRY_MAX_ATTEMPTS:3}
+    initial-backoff-ms: ${TASK_RETRY_INITIAL_BACKOFF_MS:1000}
+    backoff-multiplier: ${TASK_RETRY_BACKOFF_MULTIPLIER:2.0}
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      mockExternalService:
+        registerHealthIndicator: true
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+        permittedNumberOfCallsInHalfOpenState: 3
+        automaticTransitionFromOpenToHalfOpenEnabled: true
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level [correlationId=%X{correlationId}] %logger{36} - %msg%n"
+  level:
+    com.orchestrix: INFO
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,circuitbreakers
+  endpoint:
+    health:
+      show-details: when-authorized
+  health:
+    circuitbreakers:
+      enabled: true

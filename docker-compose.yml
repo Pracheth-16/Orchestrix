@@ -1,0 +1,99 @@
+version: "3.9"
+
+x-common-env: &common-env
+  JWT_SECRET: "dev-shared-jwt-secret-please-change-in-real-deployments-32b"
+  SPRING_RABBITMQ_HOST: rabbitmq
+  SPRING_RABBITMQ_PORT: 5672
+  SPRING_RABBITMQ_USERNAME: guest
+  SPRING_RABBITMQ_PASSWORD: guest
+  SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/orchestrator
+  SPRING_DATASOURCE_USERNAME: orchestrator
+  SPRING_DATASOURCE_PASSWORD: orchestrator
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: orchestrator
+      POSTGRES_USER: orchestrator
+      POSTGRES_PASSWORD: orchestrator
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orchestrator -d orchestrator"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    ports:
+      - "5672:5672"   # AMQP
+      - "15672:15672" # management UI (guest/guest)
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  auth-service:
+    build:
+      context: .
+      dockerfile: auth-service/Dockerfile
+    ports:
+      - "8081:8081"
+    environment:
+      <<: *common-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  workflow-service:
+    build:
+      context: .
+      dockerfile: workflow-service/Dockerfile
+    ports:
+      - "8082:8082"
+    environment:
+      <<: *common-env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  task-execution-service:
+    build:
+      context: .
+      dockerfile: task-execution-service/Dockerfile
+    ports:
+      - "8083:8083"
+    environment:
+      <<: *common-env
+      MOCK_EXTERNAL_BASE_URL: http://task-execution-service:8083
+      TASK_SIMULATED_DELAY_MS: 800
+      TASK_RETRY_MAX_ATTEMPTS: 3
+      TASK_RETRY_INITIAL_BACKOFF_MS: 1000
+      TASK_RETRY_BACKOFF_MULTIPLIER: 2.0
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  notification-service:
+    build:
+      context: .
+      dockerfile: notification-service/Dockerfile
+    ports:
+      - "8084:8084"
+    environment:
+      <<: *common-env
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+
+volumes:
+  postgres-data:
